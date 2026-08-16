@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#111318" />
+<title>Заметки</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+
+<!-- ЭКРАН 1: настройка и разблокировка -->
+<section id="screen-lock" class="screen active">
+  <div class="lock-wrap">
+    <div class="brand"><span class="brand-mark">🔒</span><h1>Заметки</h1></div>
+    <p class="brand-sub">Зашифрованы на устройстве. В облако уходит только шифротекст.</p>
+
+    <!-- шаг 1: хранилище -->
+    <div id="step-storage" class="card">
+      <div class="card-head">
+        <h2>Шаг 1. Где хранить</h2>
+        <span id="storage-state" class="pill pill-muted">не подключено</span>
+      </div>
+
+      <label class="field">
+        <span>Сервис синхронизации</span>
+        <select id="provider-select"></select>
+      </label>
+
+      <div id="provider-fields"></div>
+
+      <details class="howto">
+        <summary>Как получить токен GitHub</summary>
+        <ol>
+          <li>Создай <b>приватный</b> репозиторий, например <code>my-notes</code>.</li>
+          <li>Открой <code>github.com/settings/personal-access-tokens</code> → <b>Generate new token</b>.</li>
+          <li>Repository access → <b>Only select repositories</b> → выбери свой репозиторий.</li>
+          <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+          <li>Скопируй токен (<code>github_pat_…</code>) и вставь в поле выше.</li>
+        </ol>
+        <p class="muted">Токен хранится только на этом устройстве и уходит исключительно на api.github.com.</p>
+      </details>
+
+      <div class="row">
+        <button id="btn-test" class="btn">Проверить подключение</button>
+        <button id="btn-scan-key" class="btn btn-ghost">Ввести ключ доступа</button>
+      </div>
+      <p id="storage-msg" class="msg"></p>
+    </div>
+
+    <!-- шаг 2: парольная фраза -->
+    <div id="step-pass" class="card disabled">
+      <div class="card-head"><h2>Шаг 2. Парольная фраза</h2></div>
+      <p id="pass-intro" class="muted">Из неё выводится ключ шифрования. Она не передаётся никуда и не хранится в облаке.</p>
+
+      <label class="field">
+        <span>Парольная фраза</span>
+        <input id="pass1" type="password" autocomplete="current-password" placeholder="например: рыжий кот украл четыре сосиски" />
+      </label>
+      <div id="pass-strength" class="strength"></div>
+
+      <label class="field" id="pass2-field" hidden>
+        <span>Повтори её</span>
+        <input id="pass2" type="password" autocomplete="new-password" />
+      </label>
+
+      <div id="pass-warning" class="warn" hidden>
+        Записать её негде и восстановить невозможно. Если забудешь — заметки будут потеряны навсегда.
+        Сохрани фразу в надёжном месте до того, как продолжишь.
+      </div>
+
+      <button id="btn-unlock" class="btn btn-primary">Открыть хранилище</button>
+      <p id="pass-msg" class="msg"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ЭКРАН 2: список заметок -->
+<section id="screen-list" class="screen">
+  <header class="topbar">
+    <input id="search" type="search" placeholder="Поиск по заметкам" autocomplete="off" />
+    <button id="btn-sync" class="icon-btn" title="Синхронизировать">⟳</button>
+    <button id="btn-settings" class="icon-btn" title="Настройки">⚙</button>
+  </header>
+  <div id="sync-bar" class="sync-bar" hidden></div>
+  <main id="note-list" class="list"></main>
+  <button id="btn-new" class="fab" title="Новая заметка">+</button>
+</section>
+
+<!-- ЭКРАН 3: редактор -->
+<section id="screen-editor" class="screen">
+  <header class="topbar">
+    <button id="btn-back" class="icon-btn">←</button>
+    <span id="editor-state" class="editor-state"></span>
+    <button id="btn-preview" class="icon-btn" title="Предпросмотр">👁</button>
+    <button id="btn-delete" class="icon-btn danger" title="Удалить">🗑</button>
+  </header>
+  <div class="editor">
+    <input id="note-title" class="note-title" placeholder="Заголовок" />
+    <textarea id="note-body" class="note-body" placeholder="Текст заметки. Поддерживается Markdown."></textarea>
+    <div id="note-preview" class="note-preview" hidden></div>
+  </div>
+</section>
+
+<!-- ЭКРАН 4: настройки -->
+<section id="screen-settings" class="screen">
+  <header class="topbar">
+    <button id="btn-settings-back" class="icon-btn">←</button>
+    <h2 class="topbar-title">Настройки</h2>
+  </header>
+  <main class="settings">
+
+    <div class="card">
+      <h3>Перенос на другой телефон</h3>
+      <p class="muted">Ключ доступа содержит настройки репозитория и токен. Парольную фразу он НЕ содержит — её вводят руками.</p>
+      <div class="row">
+        <button id="btn-show-key" class="btn">Показать ключ доступа</button>
+      </div>
+      <div id="key-box" hidden>
+        <div id="qr-box" class="qr"></div>
+        <textarea id="key-text" class="key-text" readonly rows="3"></textarea>
+        <button id="btn-copy-key" class="btn btn-ghost">Скопировать</button>
+        <p class="warn">Тот, кто получит эту строку, получит доступ к репозиторию. Не показывай её посторонним.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Импорт</h3>
+      <p class="muted">Выбери сразу все файлы .txt или .md — каждый станет отдельной заметкой. Так переносятся заметки, выгруженные со старого телефона.</p>
+      <label class="btn btn-file">
+        Выбрать файлы<input id="import-files" type="file" multiple accept=".txt,.md,.markdown,text/plain" hidden />
+      </label>
+      <p id="import-msg" class="msg"></p>
+    </div>
+
+    <div class="card">
+      <h3>Экспорт</h3>
+      <p class="muted">Расшифрованная копия всех заметок — на случай, если захочешь уйти в Obsidian или просто держать бумажный запас.</p>
+      <div class="row">
+        <button id="btn-export-zip" class="btn">Все заметки в ZIP (.md)</button>
+        <button id="btn-export-json" class="btn btn-ghost">Резервная копия JSON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Хранилище</h3>
+      <div id="settings-storage"></div>
+      <div class="row">
+        <button id="btn-change-pass" class="btn">Сменить парольную фразу</button>
+      </div>
+      <p id="settings-msg" class="msg"></p>
+    </div>
+
+    <div class="card danger-card">
+      <h3>Выход</h3>
+      <p class="muted">Удаляет с этого устройства заметки, токен и параметры хранилища. В облаке всё остаётся.</p>
+      <button id="btn-wipe" class="btn btn-danger">Выйти и стереть данные здесь</button>
+    </div>
+
+    <p class="version muted">cryptonotes · AES-256-GCM · PBKDF2-SHA256</p>
+  </main>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
