@@ -72,18 +72,21 @@ export class GitHubProvider extends SyncProvider {
       const remaining = res.headers.get('x-ratelimit-remaining');
       if (remaining === '0') throw new Error('Исчерпан лимит запросов GitHub, попробуй через несколько минут');
       // 403 на fine-grained токене чаще всего означает не отсутствие Contents,
-      // а не выданное право Metadata или невыбранный репозиторий. Показываем
-      // формулировку самого GitHub — гадать за него вредно.
+      // а не выданное право Metadata или невыбранный репозиторий. Гадать не нужно:
+      // GitHub сам сообщает требуемое право в заголовке x-accepted-github-permissions.
       let detail = '';
       try {
         detail = (await res.json()).message || '';
       } catch {
         /* тело не JSON */
       }
+      const needed = res.headers.get('x-accepted-github-permissions');
+      const scopes = res.headers.get('x-oauth-scopes');
       throw new Error(
-        `GitHub отказал в доступе (403)${detail ? `: ${detail}` : ''}. ` +
-          'Проверь у токена: Repository access → Only select repositories с этим репозиторием, ' +
-          'и права Contents: Read and write вместе с Metadata: Read-only'
+        `GitHub отказал в доступе (403)${detail ? `: ${detail}` : ''}.` +
+          (needed ? ` Требуется право: ${needed}.` : '') +
+          (scopes !== null ? ` У токена есть: ${scopes || 'ничего'}.` : '') +
+          ' Проверь у токена Repository access и права Contents: Read and write'
       );
     }
     if (res.status === 409 || res.status === 422) {
@@ -122,6 +125,17 @@ export class GitHubProvider extends SyncProvider {
   // Проверяет право на запись единственным способом, которому можно верить, —
   // пробной записью. Делается только при первом подключении, пока хранилища нет:
   // если vault.json уже лежит в репозитории, запись туда заведомо проходила.
+  // От чьего имени выпущен токен. Нужно для диагностики: токен, созданный под другим
+  // аккаунтом, видит чужой публичный репозиторий, но писать в него, конечно, не может.
+  async tokenOwner() {
+    try {
+      const me = await this.request(`${API}/user`);
+      return me?.login || null;
+    } catch {
+      return null;
+    }
+  }
+
   async checkWritable() {
     if (await this.getFile('cryptonotes/vault.json')) return;
 
@@ -136,7 +150,14 @@ export class GitHubProvider extends SyncProvider {
         'cryptonotes: проверка доступа на запись'
       ));
     } catch (e) {
-      throw new Error(`Чтение работает, а запись нет. ${e.message}`);
+      const owner = await this.tokenOwner();
+      const whose =
+        owner && owner.toLowerCase() !== String(this.config.owner).toLowerCase()
+          ? ` Внимание: токен выпущен от имени «${owner}», а репозиторий указан у «${this.config.owner}» — скорее всего токен создан не под тем аккаунтом.`
+          : owner
+            ? ` Токен выпущен от имени «${owner}» — аккаунт верный, значит не хватает именно права Contents: Read and write.`
+            : '';
+      throw new Error(`Чтение работает, а запись нет. ${e.message}${whose}`);
     }
     // Пробный файл сразу убираем; неудача уборки не повод считать проверку провальной.
     await this.delFile(probePath, sha, 'cryptonotes: удаление пробного файла').catch(() => {});
