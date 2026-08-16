@@ -7,6 +7,10 @@ import { renderMarkdown } from './markdown.js';
 import { makeZip } from './zip.js';
 import { qrSvg } from './qr.js';
 
+// Номер сборки. Показывается в настройках, чтобы можно было глазами убедиться,
+// какая версия сейчас запущена, а не гадать, доехало обновление или нет.
+const BUILD = 7;
+
 const $ = (sel) => document.querySelector(sel);
 const el = {};
 ['screen-lock','screen-list','screen-editor','screen-settings','provider-select','provider-fields','provider-howto',
@@ -15,7 +19,7 @@ const el = {};
  'sync-bar','note-list','btn-new','btn-back','btn-preview','btn-delete','note-title','note-body',
  'note-preview','editor-state','toolbar','btn-settings-back','btn-show-key','key-box','key-text','qr-box',
  'btn-copy-key','import-files','import-msg','btn-export-zip','btn-export-json','settings-storage',
- 'btn-change-pass','settings-msg','btn-wipe','lock-on-start','btn-lock','toast'].forEach((id) => { el[id] = document.getElementById(id); });
+ 'btn-change-pass','settings-msg','btn-wipe','lock-on-start','btn-lock','version','toast'].forEach((id) => { el[id] = document.getElementById(id); });
 
 const state = {
   key: null,          // CryptoKey — только в памяти, при закрытии вкладки исчезает
@@ -457,6 +461,7 @@ function parseAccessKey(str) {
 }
 
 async function renderSettings() {
+  el.version.textContent = `cryptonotes · сборка ${BUILD} · AES-256-GCM · PBKDF2-SHA256`;
   el['lock-on-start'].checked = !!(await kv.get('lockOnStart'));
   const lastSync = await kv.get('lastSync');
   const all = await notes.all();
@@ -634,9 +639,31 @@ async function boot() {
   }
 
   registerEvents();
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  setupUpdates();
+}
+
+// Приложение обновляется само. Service worker берёт управление сразу (skipWaiting),
+// а страница перезагружается один раз в момент смены — иначе на экране останется
+// старый код с новыми файлами в кэше, и «обновилось или нет» превращается в гадание.
+function setupUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+
+  // На первом запуске контроллера ещё нет: service worker захватывает страницу
+  // впервые, и перезагружаться незачем — код и так свежий. Перезагрузка нужна
+  // только когда новая версия сменяет уже работавшую старую.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    // Проверяем обновления при каждом запуске и раз в полчаса, пока приложение открыто.
+    reg.update().catch(() => {});
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+  }).catch(() => {});
 }
 
 function registerEvents() {
