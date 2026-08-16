@@ -176,6 +176,33 @@
   </main>
 </section>
 
+<!-- ОКНО: ввод ключа доступа -->
+<div id="key-modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>Ключ доступа</h2>
+      <button id="modal-close" class="icon-btn">✕</button>
+    </div>
+
+    <div id="scan-area" hidden>
+      <video id="scan-video" playsinline muted></video>
+      <p class="muted">Наведи камеру на QR-код в настройках на другом устройстве.</p>
+    </div>
+
+    <div class="row">
+      <button id="btn-scan-camera" class="btn">📷 Сканировать камерой</button>
+    </div>
+
+    <label class="field">
+      <span>Или вставь строку вручную</span>
+      <textarea id="key-input" rows="3" placeholder="cnk1:…" spellcheck="false"></textarea>
+    </label>
+
+    <button id="btn-key-apply" class="btn btn-primary">Применить</button>
+    <p id="key-msg" class="msg"></p>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 
 <script type="module" src="js/app.js"></script>

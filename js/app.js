@@ -9,7 +9,7 @@ import { qrSvg } from './qr.js';
 
 // Номер сборки. Показывается в настройках, чтобы можно было глазами убедиться,
 // какая версия сейчас запущена, а не гадать, доехало обновление или нет.
-const BUILD = 7;
+const BUILD = 8;
 
 const $ = (sel) => document.querySelector(sel);
 const el = {};
@@ -19,7 +19,8 @@ const el = {};
  'sync-bar','note-list','btn-new','btn-back','btn-preview','btn-delete','note-title','note-body',
  'note-preview','editor-state','toolbar','btn-settings-back','btn-show-key','key-box','key-text','qr-box',
  'btn-copy-key','import-files','import-msg','btn-export-zip','btn-export-json','settings-storage',
- 'btn-change-pass','settings-msg','btn-wipe','lock-on-start','btn-lock','version','toast'].forEach((id) => { el[id] = document.getElementById(id); });
+ 'btn-change-pass','settings-msg','btn-wipe','lock-on-start','btn-lock','version',
+ 'key-modal','modal-close','scan-area','scan-video','btn-scan-camera','key-input','btn-key-apply','key-msg','toast'].forEach((id) => { el[id] = document.getElementById(id); });
 
 const state = {
   key: null,          // CryptoKey — только в памяти, при закрытии вкладки исчезает
@@ -580,6 +581,85 @@ async function doChangePassphrase() {
   }
 }
 
+// ——— ввод ключа доступа: камера или вставка вручную ———
+//
+// Штатная камера телефона распознаёт в QR только ссылки, а ключ начинается с cnk1:
+// и ею игнорируется. Поэтому сканер нужен свой. BarcodeDetector есть в Chrome на
+// Android; где его нет, остаётся ручная вставка — она работает всегда.
+
+let scanStream = null;
+let scanTimer = null;
+
+function openKeyModal() {
+  el['key-input'].value = '';
+  msg(el['key-msg'], '');
+  el['scan-area'].hidden = true;
+  el['btn-scan-camera'].hidden = !('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia;
+  el['key-modal'].hidden = false;
+}
+
+function closeKeyModal() {
+  stopScan();
+  el['key-modal'].hidden = true;
+}
+
+function stopScan() {
+  clearInterval(scanTimer);
+  scanTimer = null;
+  if (scanStream) {
+    scanStream.getTracks().forEach((t) => t.stop());
+    scanStream = null;
+  }
+  el['scan-video'].srcObject = null;
+  el['scan-area'].hidden = true;
+}
+
+async function startScan() {
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+  } catch {
+    return msg(el['key-msg'], 'Камера недоступна — разреши доступ в настройках браузера или вставь ключ вручную', 'error');
+  }
+
+  el['scan-area'].hidden = false;
+  const video = el['scan-video'];
+  video.srcObject = scanStream;
+  await video.play().catch(() => {});
+
+  const detector = new BarcodeDetector({ formats: ['qr_code'] });
+  msg(el['key-msg'], 'Ищу QR-код…');
+
+  scanTimer = setInterval(async () => {
+    try {
+      const codes = await detector.detect(video);
+      const hit = codes.find((c) => c.rawValue?.startsWith('cnk1:'));
+      if (!hit) return;
+      stopScan();
+      el['key-input'].value = hit.rawValue;
+      applyKeyFromInput();
+    } catch {
+      /* кадр не разобрался — пробуем следующий */
+    }
+  }, 350);
+}
+
+function applyKeyFromInput() {
+  try {
+    const settings = parseAccessKey(el['key-input'].value);
+    el['provider-select'].value = settings.provider;
+    state.settings = settings;
+    renderProviderForm();
+    closeKeyModal();
+    msg(el['storage-msg'], 'Ключ принят. Нажми «Проверить подключение»', 'ok');
+    toast('Настройки заполнены из ключа');
+  } catch (e) {
+    msg(el['key-msg'], e.message, 'error');
+  }
+}
+
 // ——— приём «Поделиться» из других приложений ———
 
 async function handleShareTarget() {
@@ -670,18 +750,15 @@ function registerEvents() {
   el['provider-select'].addEventListener('change', renderProviderForm);
   el['btn-test'].addEventListener('click', testStorage);
 
-  el['btn-scan-key'].addEventListener('click', () => {
-    const str = prompt('Вставь ключ доступа со старого телефона (строка cnk1:…):');
-    if (!str) return;
-    try {
-      const settings = parseAccessKey(str);
-      el['provider-select'].value = settings.provider;
-      state.settings = settings;
-      renderProviderForm();
-      msg(el['storage-msg'], 'Ключ принят. Нажми «Проверить подключение»', 'ok');
-    } catch (e) {
-      msg(el['storage-msg'], e.message, 'error');
-    }
+  el['btn-scan-key'].addEventListener('click', openKeyModal);
+  el['modal-close'].addEventListener('click', closeKeyModal);
+  el['btn-scan-camera'].addEventListener('click', startScan);
+  el['btn-key-apply'].addEventListener('click', applyKeyFromInput);
+  el['key-modal'].addEventListener('click', (e) => {
+    if (e.target === el['key-modal']) closeKeyModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el['key-modal'].hidden) closeKeyModal();
   });
 
   el.pass1.addEventListener('input', () => {
@@ -758,6 +835,7 @@ function registerEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      stopScan();
       saveCurrent();
     } else if (state.key) {
       doSync(true);

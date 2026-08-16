@@ -4,7 +4,7 @@
 // а запросы к api.github.com проходят мимо кэша всегда, иначе синхронизация
 // начала бы видеть устаревшие sha и ломаться.
 
-const CACHE = 'cryptonotes-v7';
+const CACHE = 'cryptonotes-v8';
 const SHELL = [
   './',
   './index.html',
