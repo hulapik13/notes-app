@@ -71,7 +71,20 @@ export class GitHubProvider extends SyncProvider {
     if (res.status === 403) {
       const remaining = res.headers.get('x-ratelimit-remaining');
       if (remaining === '0') throw new Error('Исчерпан лимит запросов GitHub, попробуй через несколько минут');
-      throw new Error('GitHub отказал в доступе (403). У токена нет прав Contents: write на этот репозиторий');
+      // 403 на fine-grained токене чаще всего означает не отсутствие Contents,
+      // а не выданное право Metadata или невыбранный репозиторий. Показываем
+      // формулировку самого GitHub — гадать за него вредно.
+      let detail = '';
+      try {
+        detail = (await res.json()).message || '';
+      } catch {
+        /* тело не JSON */
+      }
+      throw new Error(
+        `GitHub отказал в доступе (403)${detail ? `: ${detail}` : ''}. ` +
+          'Проверь у токена: Repository access → Only select repositories с этим репозиторием, ' +
+          'и права Contents: Read and write вместе с Metadata: Read-only'
+      );
     }
     if (res.status === 409 || res.status === 422) {
       throw new ConflictError('В облаке более свежая версия файла');
