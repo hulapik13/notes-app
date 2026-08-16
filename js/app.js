@@ -9,7 +9,7 @@ import { qrSvg } from './qr.js';
 
 // Номер сборки. Показывается в настройках, чтобы можно было глазами убедиться,
 // какая версия сейчас запущена, а не гадать, доехало обновление или нет.
-const BUILD = 8;
+const BUILD = 9;
 
 const $ = (sel) => document.querySelector(sel);
 const el = {};
