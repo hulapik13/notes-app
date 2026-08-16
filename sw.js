@@ -4,7 +4,7 @@
 // а запросы к api.github.com проходят мимо кэша всегда, иначе синхронизация
 // начала бы видеть устаревшие sha и ломаться.
 
-const CACHE = 'cryptonotes-v2';
+const CACHE = 'cryptonotes-v3';
 const SHELL = [
   './',
   './index.html',
@@ -47,16 +47,21 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // Сначала сеть, кэш — запасной вариант.
+  //
+  // Обратный порядок (кэш вперёд, обновление в фоне) экономит трафик, но показывает
+  // вчерашний код: исправление доезжает только со второго запуска. Для приложения,
+  // которое ещё настраивают и правят, это дороже нескольких килобайт.
+  // Офлайн при этом не страдает — при любой сетевой ошибке отдаётся кэш.
   e.respondWith(
-    caches.match(e.request).then((hit) => {
-      if (hit) {
-        // Обновляем кэш в фоне, чтобы новая версия приезжала со следующим запуском.
-        fetch(e.request)
-          .then((res) => res.ok && caches.open(CACHE).then((c) => c.put(e.request, res.clone())))
-          .catch(() => {});
-        return hit;
-      }
-      return fetch(e.request);
-    })
+    fetch(e.request)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(e.request))
   );
 });
