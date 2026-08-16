@@ -178,6 +178,14 @@ ok('шифротекст выглядит как {v,iv,ct}', /"iv"/.test(allCiph
 const listTitles = await page1.$$eval('.note-card h3', (n) => n.map((x) => x.textContent));
 ok('список показывает обе заметки', listTitles.length === 2, listTitles.join(' | '));
 
+// перезагрузка страницы не должна выбрасывать на экран ввода фразы
+await page1.reload({ waitUntil: 'domcontentloaded' });
+await page1.waitForFunction(() => document.getElementById('screen-list').classList.contains('active'), { timeout: 20000 })
+  .catch(() => {});
+ok('после перезагрузки хранилище остаётся открытым',
+  await page1.$eval('#screen-list', (e) => e.classList.contains('active')));
+await page1.waitForFunction(() => document.querySelectorAll('.note-card').length === 2, { timeout: 20000 });
+
 // ——— устройство 2: чистый профиль, тот же репозиторий ———
 const ctx2 = await browser.createBrowserContext();
 const page2 = await newPage(ctx2);

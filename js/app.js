@@ -13,9 +13,9 @@ const el = {};
  'storage-state','storage-msg','btn-test','btn-scan-key','step-pass','pass1','pass2','pass2-field',
  'pass-strength','pass-warning','pass-intro','btn-unlock','pass-msg','search','btn-sync','btn-settings',
  'sync-bar','note-list','btn-new','btn-back','btn-preview','btn-delete','note-title','note-body',
- 'note-preview','editor-state','btn-settings-back','btn-show-key','key-box','key-text','qr-box',
+ 'note-preview','editor-state','toolbar','btn-settings-back','btn-show-key','key-box','key-text','qr-box',
  'btn-copy-key','import-files','import-msg','btn-export-zip','btn-export-json','settings-storage',
- 'btn-change-pass','settings-msg','btn-wipe','toast'].forEach((id) => { el[id] = document.getElementById(id); });
+ 'btn-change-pass','settings-msg','btn-wipe','lock-on-start','btn-lock','toast'].forEach((id) => { el[id] = document.getElementById(id); });
 
 const state = {
   key: null,          // CryptoKey — только в памяти, при закрытии вкладки исчезает
@@ -187,6 +187,7 @@ async function doUnlock() {
     await new Promise((r) => setTimeout(r, 30));
     const { key } = await openVault(state.provider, p1);
     state.key = key;
+    await rememberKey(key);
     el.pass1.value = el.pass2.value = '';
     msg(el['pass-msg'], '');
     show('screen-list');
@@ -197,6 +198,27 @@ async function doUnlock() {
   } finally {
     el['btn-unlock'].disabled = false;
   }
+}
+
+// Ключ шифрования можно сохранить на устройстве: IndexedDB хранит объект CryptoKey
+// целиком, не раскрывая его байты даже коду приложения.
+//
+// Это не ослабляет защиту: сами заметки уже лежат здесь расшифрованными, иначе не
+// работали бы поиск и офлайн. Требовать фразу при каждом запуске значило бы мешать
+// хозяину телефона, ничего не отнимая у того, кто до телефона уже добрался.
+// Кому нужна строгость — выключатель в настройках.
+async function rememberKey(key) {
+  if (await kv.get('lockOnStart')) return;
+  try {
+    await kv.set('cryptoKey', key);
+  } catch {
+    // Некоторые браузеры отказываются класть CryptoKey в хранилище — не беда,
+    // просто фразу придётся вводить как раньше.
+  }
+}
+
+async function forgetKey() {
+  await kv.del('cryptoKey');
 }
 
 // ——— экран 2: список ———
@@ -263,7 +285,7 @@ async function doSync(silent = false) {
     return;
   }
   state.syncing = true;
-  el['btn-sync'].style.opacity = '.4';
+  el['btn-sync'].classList.add('spinning');
   setSyncBar('Синхронизация…');
   try {
     const stats = await syncAll(state.provider, state.key, (m) => setSyncBar(m));
@@ -282,7 +304,7 @@ async function doSync(silent = false) {
     setSyncBar(`Синхронизация не удалась: ${e.message}`, true);
   } finally {
     state.syncing = false;
-    el['btn-sync'].style.opacity = '';
+    el['btn-sync'].classList.remove('spinning');
   }
 }
 
@@ -294,7 +316,9 @@ function openEditor(note) {
   el['note-body'].value = note.body;
   el['note-preview'].hidden = true;
   el['note-body'].hidden = false;
+  el.toolbar.hidden = false;
   el['editor-state'].textContent = `изменено ${fmtDate(note.updated)}`;
+  el['editor-state'].classList.remove('saved');
   show('screen-editor');
   if (!note.title && !note.body) el['note-title'].focus();
 }
@@ -302,6 +326,7 @@ function openEditor(note) {
 function scheduleSave() {
   clearTimeout(state.saveTimer);
   el['editor-state'].textContent = 'изменяется…';
+  el['editor-state'].classList.remove('saved');
   state.saveTimer = setTimeout(saveCurrent, 500);
 }
 
@@ -312,7 +337,8 @@ async function saveCurrent() {
   if (title === state.current.title && body === state.current.body) return;
   state.current = { ...state.current, title, body, updated: Date.now(), dirty: true };
   await notes.put(state.current);
-  el['editor-state'].textContent = 'сохранено на устройстве';
+  el['editor-state'].textContent = '✓ сохранено';
+  el['editor-state'].classList.add('saved');
 }
 
 async function closeEditor() {
@@ -344,15 +370,71 @@ async function deleteCurrent() {
   doSync(true);
 }
 
+// Панель форматирования. Обёртки вокруг выделения, префиксы — построчно;
+// после вставки курсор возвращается туда, где его ждёт рука.
+const MD_ACTIONS = {
+  b: { wrap: '**' },
+  i: { wrap: '*' },
+  code: { wrap: '`' },
+  h: { prefix: '## ' },
+  list: { prefix: '- ' },
+  task: { prefix: '- [ ] ' },
+  quote: { prefix: '> ' },
+  link: { link: true },
+};
+
+function applyMarkdown(kind) {
+  const ta = el['note-body'];
+  const action = MD_ACTIONS[kind];
+  if (!action) return;
+
+  const { selectionStart: from, selectionEnd: to, value } = ta;
+  const selected = value.slice(from, to);
+
+  if (action.wrap) {
+    const w = action.wrap;
+    // Повторное нажатие на уже обёрнутом тексте снимает разметку.
+    const already = value.slice(from - w.length, from) === w && value.slice(to, to + w.length) === w;
+    if (already) {
+      ta.setRangeText(selected, from - w.length, to + w.length, 'select');
+    } else {
+      ta.setRangeText(w + selected + w, from, to, 'end');
+      if (!selected) ta.setSelectionRange(from + w.length, from + w.length);
+    }
+  } else if (action.link) {
+    const text = selected || 'текст';
+    ta.setRangeText(`[${text}](https://)`, from, to, 'end');
+    // Ставим курсор внутрь адреса — обычно дописывают именно его.
+    const pos = from + text.length + 3 + 8;
+    ta.setSelectionRange(pos, pos + 1);
+  } else {
+    // Префикс применяется к каждой строке выделения целиком.
+    const lineStart = value.lastIndexOf('\n', from - 1) + 1;
+    const lineEnd = value.indexOf('\n', to) === -1 ? value.length : value.indexOf('\n', to);
+    const block = value.slice(lineStart, lineEnd);
+    const p = action.prefix;
+    const stripped = block
+      .split('\n')
+      .map((l) => (l.startsWith(p) ? l.slice(p.length) : p + l))
+      .join('\n');
+    ta.setRangeText(stripped, lineStart, lineEnd, 'end');
+  }
+
+  ta.focus();
+  scheduleSave();
+}
+
 function togglePreview() {
   const showing = el['note-preview'].hidden;
   if (showing) {
     el['note-preview'].innerHTML = renderMarkdown(el['note-body'].value);
     el['note-preview'].hidden = false;
     el['note-body'].hidden = true;
+    el.toolbar.hidden = true;
   } else {
     el['note-preview'].hidden = true;
     el['note-body'].hidden = false;
+    el.toolbar.hidden = false;
   }
 }
 
@@ -375,6 +457,7 @@ function parseAccessKey(str) {
 }
 
 async function renderSettings() {
+  el['lock-on-start'].checked = !!(await kv.get('lockOnStart'));
   const lastSync = await kv.get('lastSync');
   const all = await notes.all();
   const dirty = all.filter((n) => n.dirty).length;
@@ -484,6 +567,7 @@ async function doChangePassphrase() {
   try {
     const newKey = await changePassphrase(state.provider, state.key, newP, (m) => msg(el['settings-msg'], m));
     state.key = newKey;
+    await rememberKey(newKey);
     msg(el['settings-msg'], 'Готово. На других устройствах понадобится новая фраза', 'ok');
     await renderSettings();
   } catch (e) {
@@ -531,6 +615,15 @@ async function boot() {
     }
   } else {
     renderProviderForm();
+  }
+
+  // Ключ с прошлого запуска — открываем хранилище молча.
+  const savedKey = state.provider ? await kv.get('cryptoKey') : null;
+  if (savedKey) {
+    state.key = savedKey;
+    show('screen-list');
+    await refreshList();
+    doSync(true);
   }
 
   // Заметка из «Поделиться» ждёт разблокировки, чтобы попасть в облако.
@@ -582,6 +675,10 @@ function registerEvents() {
   el['btn-back'].addEventListener('click', closeEditor);
   el['btn-delete'].addEventListener('click', deleteCurrent);
   el['btn-preview'].addEventListener('click', togglePreview);
+  el.toolbar.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tool');
+    if (btn) applyMarkdown(btn.dataset.md);
+  });
   el['note-title'].addEventListener('input', scheduleSave);
   el['note-body'].addEventListener('input', scheduleSave);
 
@@ -609,6 +706,16 @@ function registerEvents() {
   el['import-files'].addEventListener('change', (e) => importFiles(e.target.files));
   el['btn-export-zip'].addEventListener('click', exportZip);
   el['btn-export-json'].addEventListener('click', exportJson);
+  el['lock-on-start'].addEventListener('change', async (e) => {
+    await kv.set('lockOnStart', e.target.checked);
+    if (e.target.checked) await forgetKey();
+    else if (state.key) await rememberKey(state.key);
+    toast(e.target.checked ? 'Фраза будет запрашиваться при запуске' : 'Приложение будет открываться сразу');
+  });
+  el['btn-lock'].addEventListener('click', async () => {
+    await forgetKey();
+    location.reload();
+  });
   el['btn-change-pass'].addEventListener('click', doChangePassphrase);
   el['btn-wipe'].addEventListener('click', async () => {
     if (!confirm('Стереть заметки, токен и настройки с этого устройства? В облаке всё останется.')) return;

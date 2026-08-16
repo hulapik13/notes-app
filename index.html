@@ -90,6 +90,16 @@
   </header>
   <div class="editor">
     <input id="note-title" class="note-title" placeholder="Заголовок" />
+    <div id="toolbar" class="toolbar">
+      <button class="tool" data-md="h" title="Заголовок">H</button>
+      <button class="tool" data-md="b" title="Жирный"><b>B</b></button>
+      <button class="tool" data-md="i" title="Курсив"><i>I</i></button>
+      <button class="tool" data-md="list" title="Список">•—</button>
+      <button class="tool" data-md="task" title="Чек-лист">☑</button>
+      <button class="tool" data-md="quote" title="Цитата">❝</button>
+      <button class="tool" data-md="code" title="Код"><code>&lt;/&gt;</code></button>
+      <button class="tool" data-md="link" title="Ссылка">🔗</button>
+    </div>
     <textarea id="note-body" class="note-body" placeholder="Текст заметки. Поддерживается Markdown."></textarea>
     <div id="note-preview" class="note-preview" hidden></div>
   </div>
@@ -132,6 +142,18 @@
       <div class="row">
         <button id="btn-export-zip" class="btn">Все заметки в ZIP (.md)</button>
         <button id="btn-export-json" class="btn btn-ghost">Резервная копия JSON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Блокировка</h3>
+      <label class="switch-row">
+        <input id="lock-on-start" type="checkbox" />
+        <span>Спрашивать парольную фразу при каждом запуске</span>
+      </label>
+      <p class="muted">Выключено — приложение открывается сразу, ключ хранится на устройстве. Включи, если телефоном пользуется кто-то ещё; заметки всё равно лежат на устройстве расшифрованными, так что настоящую защиту даёт блокировка экрана.</p>
+      <div class="row">
+        <button id="btn-lock" class="btn">Заблокировать сейчас</button>
       </div>
     </div>
 
