@@ -13,6 +13,9 @@ export class SyncProvider {
   static label = 'Базовый';
   // Описание полей настройки для формы — UI строит её автоматически.
   static fields = [];
+  // Инструкция «где взять доступ» — тоже своя у каждого провайдера.
+  // { summary: string, steps: string[], note?: string }
+  static howto = null;
 
   constructor(config) {
     this.config = config;

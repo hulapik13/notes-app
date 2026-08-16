@@ -9,7 +9,7 @@ import { qrSvg } from './qr.js';
 
 const $ = (sel) => document.querySelector(sel);
 const el = {};
-['screen-lock','screen-list','screen-editor','screen-settings','provider-select','provider-fields',
+['screen-lock','screen-list','screen-editor','screen-settings','provider-select','provider-fields','provider-howto',
  'storage-state','storage-msg','btn-test','btn-scan-key','step-pass','pass1','pass2','pass2-field',
  'pass-strength','pass-warning','pass-intro','btn-unlock','pass-msg','search','btn-sync','btn-settings',
  'sync-bar','note-list','btn-new','btn-back','btn-preview','btn-delete','note-title','note-body',
@@ -91,6 +91,32 @@ function renderProviderForm() {
     }
     el['provider-fields'].append(label);
   }
+  renderHowto(Cls);
+}
+
+// Инструкцию «где взять доступ» даёт сам провайдер — форма её только показывает.
+function renderHowto(Cls) {
+  const box = el['provider-howto'];
+  box.innerHTML = '';
+  if (!Cls.howto) return;
+  const details = document.createElement('details');
+  details.className = 'howto';
+  const summary = document.createElement('summary');
+  summary.textContent = Cls.howto.summary;
+  const ol = document.createElement('ol');
+  for (const step of Cls.howto.steps) {
+    const li = document.createElement('li');
+    li.textContent = step;
+    ol.append(li);
+  }
+  details.append(summary, ol);
+  if (Cls.howto.note) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = Cls.howto.note;
+    details.append(p);
+  }
+  box.append(details);
 }
 
 function collectConfig() {
@@ -352,14 +378,20 @@ async function renderSettings() {
   const lastSync = await kv.get('lastSync');
   const all = await notes.all();
   const dirty = all.filter((n) => n.dirty).length;
-  const lines = [
-    ['Хранилище', PROVIDERS[state.settings.provider].label],
-    ['Репозиторий', `${state.settings.config.owner}/${state.settings.config.repo}`],
-    ['Ветка', state.settings.config.branch || 'main'],
+  // Состав полей у каждого провайдера свой, поэтому список строим по его описанию,
+  // пропуская секреты.
+  const Cls = PROVIDERS[state.settings.provider];
+  const lines = [['Хранилище', Cls.label]];
+  for (const f of Cls.fields) {
+    if (f.type === 'password') continue;
+    const v = state.settings.config[f.key];
+    if (v) lines.push([f.label, v]);
+  }
+  lines.push(
     ['Заметок', String(all.filter((n) => !n.deleted).length)],
     ['Не отправлено', String(dirty)],
-    ['Последняя синхронизация', lastSync ? new Date(lastSync).toLocaleString('ru-RU') : '—'],
-  ];
+    ['Последняя синхронизация', lastSync ? new Date(lastSync).toLocaleString('ru-RU') : '—']
+  );
   el['settings-storage'].innerHTML = '';
   for (const [k, v] of lines) {
     const row = document.createElement('div');

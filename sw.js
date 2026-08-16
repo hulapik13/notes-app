@@ -4,7 +4,7 @@
 // а запросы к api.github.com проходят мимо кэша всегда, иначе синхронизация
 // начала бы видеть устаревшие sha и ломаться.
 
-const CACHE = 'cryptonotes-v1';
+const CACHE = 'cryptonotes-v2';
 const SHELL = [
   './',
   './index.html',
@@ -20,6 +20,7 @@ const SHELL = [
   './js/qr.js',
   './js/providers/base.js',
   './js/providers/github.js',
+  './js/providers/yandex.js',
 ];
 
 self.addEventListener('install', (e) => {

@@ -28,6 +28,17 @@ export class GitHubProvider extends SyncProvider {
       hint: 'Fine-grained токен, доступ Contents: Read and write только к этому репозиторию',
     },
   ];
+  static howto = {
+    summary: 'Как получить токен GitHub',
+    steps: [
+      'Создай приватный репозиторий, например my-notes.',
+      'Открой github.com/settings/personal-access-tokens → Generate new token.',
+      'Repository access → Only select repositories → выбери свой репозиторий.',
+      'Permissions → Repository permissions → Contents: Read and write.',
+      'Скопируй токен (github_pat_…) и вставь в поле выше.',
+    ],
+    note: 'Токен хранится только на этом устройстве и уходит исключительно на api.github.com.',
+  };
 
   get branch() {
     return this.config.branch || 'main';

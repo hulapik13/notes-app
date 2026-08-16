@@ -14,11 +14,12 @@
 // она сохраняется отдельной заметкой с пометкой «конфликт». Молча ничего не удаляем.
 
 import { GitHubProvider } from './providers/github.js';
+import { YandexDiskProvider } from './providers/yandex.js';
 import { ConflictError } from './providers/base.js';
 import * as crypt from './crypto.js';
 import { kv, notes, newNote } from './store.js';
 
-export const PROVIDERS = { github: GitHubProvider };
+export const PROVIDERS = { github: GitHubProvider, yandex: YandexDiskProvider };
 
 const ROOT = 'cryptonotes';
 const VAULT_PATH = `${ROOT}/vault.json`;
