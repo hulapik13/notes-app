@@ -109,11 +109,37 @@ export class GitHubProvider extends SyncProvider {
       `${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
     );
     if (!info) throw new Error('Репозиторий не найден. Проверь владельца, название и права токена');
-    if (!info.permissions?.push) throw new Error('Токен даёт только чтение — нужна запись (Contents: Read and write)');
+    // Поле permissions.push описывает права ВЛАДЕЛЬЦА репозитория, а не выданные
+    // токену, поэтому у fine-grained токена без Contents: write оно всё равно true.
+    // Полагаться на него нельзя — запись проверяем настоящей записью.
+    await this.checkWritable();
     if (!info.private) {
       return `Подключено к ${info.full_name}. Внимание: репозиторий публичный — зашифрованные файлы видны всем`;
     }
     return `Подключено к приватному ${info.full_name}`;
+  }
+
+  // Проверяет право на запись единственным способом, которому можно верить, —
+  // пробной записью. Делается только при первом подключении, пока хранилища нет:
+  // если vault.json уже лежит в репозитории, запись туда заведомо проходила.
+  async checkWritable() {
+    if (await this.getFile('cryptonotes/vault.json')) return;
+
+    const probePath = 'cryptonotes/.write-probe';
+    const existing = await this.getFile(probePath).catch(() => null);
+    let sha;
+    try {
+      ({ sha } = await this.putFile(
+        probePath,
+        { probe: 'проверка доступа на запись' },
+        existing?.sha || null,
+        'cryptonotes: проверка доступа на запись'
+      ));
+    } catch (e) {
+      throw new Error(`Чтение работает, а запись нет. ${e.message}`);
+    }
+    // Пробный файл сразу убираем; неудача уборки не повод считать проверку провальной.
+    await this.delFile(probePath, sha, 'cryptonotes: удаление пробного файла').catch(() => {});
   }
 
   async getFile(path) {
